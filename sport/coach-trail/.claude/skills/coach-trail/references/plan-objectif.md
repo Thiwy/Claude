@@ -142,4 +142,4 @@ On affinera après la répétition générale.
 
 ## Calendrier
 Chaque événement indique la durée, la distance estimée, le D+, le déroulé étape par étape (allure et distance de chaque partie, détail du fractionné), les repères et le pourquoi. Distances des sorties longues estimées à 8 km-effort/h (km ≈ heures × 8 − D+/100).
-Toutes les séances sont dans `sport/coach-trail/calendrier/plan-40km-31-janvier.ics`, en événements « journée entière » avec la description. Après un changement du plan, régénérer ce fichier avec `calendrier/generer_ics.py`.
+Toutes les séances sont dans `sport/coach-trail/calendrier/2-plan-40km-31-janvier.ics` (anciennes versions à effacer avec `1-supprimer-anciennes-seances.ics` ou `supprimer-google-agenda.gs`), en événements « journée entière » avec la description. Après un changement du plan, régénérer ce fichier avec `calendrier/generer_ics.py`.

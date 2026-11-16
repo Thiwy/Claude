@@ -3,7 +3,7 @@
 Chaque séance indique : durée, distance estimée, D+, déroulé étape par étape
 avec l'allure et la distance de chaque partie, repères d'effort et explication.
 
-Usage : python3 generer_ics.py  -> écrit plan-40km-31-janvier.ics à côté du script.
+Usage : python3 generer_ics.py  -> écrit 2-plan-40km-31-janvier.ics à côté du script.
 Les distances sont des estimations (allure moyenne de chaque zone).
 """
 import datetime as dt
@@ -348,17 +348,20 @@ def fold(line):
     return "\r\n ".join(out)
 
 
-debut = D(2026, 11, 11)  # plan v3 démarré le 11/11/2026
+debut = D(2026, 11, 16)  # le calendrier commence à la semaine 2 (16/11/2026)
 L = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//coach-trail//FR", "CALSCALE:GREGORIAN",
      "X-WR-CALNAME:Coach trail – 40 km du 31 janvier"]
 now = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
 garde = sorted(e for e in ev if e[0] >= debut)
-for i, (d, t, de) in enumerate(garde):
-    L += ["BEGIN:VEVENT", f"UID:coach-trail-v3b-{d.isoformat()}-{i}@coach-trail", f"DTSTAMP:{now}",
+par_jour = {}
+for d, t, de in garde:
+    k = par_jour[d] = par_jour.get(d, 0) + 1
+    # UID stable (date + rang dans la journée) : réimporter une version corrigée met à jour au lieu de dupliquer
+    L += ["BEGIN:VEVENT", f"UID:coach-trail-v4-{d.isoformat()}-{k}@coach-trail", f"DTSTAMP:{now}",
           f"DTSTART;VALUE=DATE:{d:%Y%m%d}", f"DTEND;VALUE=DATE:{d + dt.timedelta(1):%Y%m%d}",
           fold("SUMMARY:" + esc(t)), fold("DESCRIPTION:" + esc(de)), "TRANSP:TRANSPARENT", "END:VEVENT"]
 L.append("END:VCALENDAR")
-sortie = os.path.join(os.path.dirname(os.path.abspath(__file__)), "plan-40km-31-janvier.ics")
+sortie = os.path.join(os.path.dirname(os.path.abspath(__file__)), "2-plan-40km-31-janvier.ics")
 with open(sortie, "w", newline="") as f:
     f.write("\r\n".join(L) + "\r\n")
 print(len(garde), "événements ->", sortie)

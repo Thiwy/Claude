@@ -22,6 +22,9 @@ Sur claude.ai, tu peux aussi importer le dossier zippé dans Paramètres → Cap
 
 ## Calendrier
 
-`calendrier/plan-40km-31-janvier.ics` contient toutes les séances du plan (avec leur description).
+Dans `calendrier/` :
+- `1-supprimer-anciennes-seances.ics` : annule toutes les séances des anciennes versions (Apple Calendrier, Outlook).
+- `supprimer-google-agenda.gs` : script pour effacer les anciennes séances dans Google Agenda (mode d'emploi en tête du fichier).
+- `2-plan-40km-31-janvier.ics` : le programme en cours, avec toutes les séances détaillées. Ses identifiants sont stables : réimporter une version corrigée met à jour les séances au lieu de les dupliquer (selon l'application).
 Importe-le dans Google Agenda (ordinateur : Paramètres → Importer et exporter → Importer),
 dans Apple Calendrier (double-clic sur le fichier) ou dans Outlook (Fichier → Ouvrir et exporter → Importer).
