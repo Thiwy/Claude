@@ -191,6 +191,12 @@ Les agents ne peuvent **pas** modifier ce fichier (bloqué dans `.claude/setting
 | `glissement_max_points` | 10 | Écart de prix toléré à l'exécution (10 points = 1 pip sur EURUSD). |
 | `decalage_serveur_secours` | 2 | Décalage horaire du serveur MT5, utilisé seulement par `--etat` si le marché est fermé. |
 
+## Noms des symboles
+
+Sur le compte CFD OANDA TMS, les paires tradables ont le suffixe **`.pro`** (`EURUSD.pro`, `EURJPY.pro`).
+Pour vérifier ce qu'un compte peut ouvrir : `py -I executeur_mt5.py --symboles-tradables`
+(ajouter `--chercher XAU` pour l'or, par exemple).
+
 ## Des paramètres pour chaque agent
 
 Chaque agent = un marché dans `symboles`. Tout paramètre écrit dans son bloc remplace la règle générale

@@ -120,9 +120,9 @@ assert ex.risque_autorise(10000, ca, 0.5, 1.5, 0.5, 1.5) == 0.0   # agent : 0,5 
 assert any("de cet agent" in x for x in ex.controles(s, 1.1021, 0.00002, pip, p(9, 26), ca, False, 0, 2, False, 2))
 assert ex.controles(s, 1.1021, 0.00002, pip, p(9, 26), ca, False, 0, 1.9, False, 1.9) == []
 # règles par marché
-assert ex.config_symbole(cfg, "EURJPY")["stop_min_pips"] == 6 and ex.config_symbole(cfg, "EURUSD")["stop_min_pips"] == 5
+assert ex.config_symbole(cfg, "EURJPY.pro")["stop_min_pips"] == 6 and ex.config_symbole(cfg, "EURUSD.pro")["stop_min_pips"] == 5
 try:  # une règle du compte ne peut pas être changée par un agent
-    ex.config_symbole(dict(cfg, symboles={"EURUSD": {"unite_minutes": 5, "perte_max_jour_euros": 50}}), "EURUSD")
+    ex.config_symbole(dict(cfg, symboles={"EURUSD.pro": {"unite_minutes": 5, "perte_max_jour_euros": 50}}), "EURUSD.pro")
     raise AssertionError("aurait dû refuser")
 except SystemExit as e:
     assert "règle du compte" in str(e)

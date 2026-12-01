@@ -779,7 +779,7 @@ def diagnostic(m, cfg):
             print("  Autres symboles du même nom chez OANDA : %s" % ", ".join(autres[:10]))
 
 
-def symboles_tradables(m, cfg):
+def symboles_tradables(m, cfg, chercher=None):
     """Liste les symboles où le compte peut OUVRIR des positions, avec ce que coûte le plus petit ordre."""
     mt5 = m.mt5
     c = mt5.account_info()
@@ -793,6 +793,8 @@ def symboles_tradables(m, cfg):
     lignes = []
     for x in tous:
         if getattr(x, "trade_mode", None) != 4:
+            continue
+        if chercher and chercher.lower() not in (x.name + " " + getattr(x, "description", "")).lower():
             continue
         mt5.symbol_select(x.name, True)
         k = mt5.symbol_info_tick(x.name)
@@ -808,7 +810,7 @@ def symboles_tradables(m, cfg):
         return
     print("Symboles où tu peux ouvrir une position (les moins chers en marge d'abord) :")
     print("  %-14s %9s %10s %12s %14s  %s" % ("symbole", "spread", "vol. min", "marge min", "valeur 1 pip", "description"))
-    for marge, nom, spread, vmin, vpip, desc in sorted(lignes)[:40]:
+    for marge, nom, spread, vmin, vpip, desc in sorted(lignes)[:200 if chercher else 40]:
         print("  %-14s %7.1f p %10s %10.2f %s %12.3f %s  %s"
               % (nom, spread, vmin, marge, c.currency, vpip, c.currency, desc[:40]))
     print("Marge libre : %.2f %s. Un symbole convient si sa marge min est bien en dessous et son spread petit."
@@ -843,6 +845,7 @@ def main():
     ap.add_argument("--test-notification", action="store_true", help="envoie une notification d'essai sur le téléphone")
     ap.add_argument("--diagnostic", action="store_true", help="ce que MetaTrader 5 et OANDA autorisent vraiment")
     ap.add_argument("--symboles-tradables", action="store_true", help="liste les symboles où le compte peut ouvrir une position")
+    ap.add_argument("--chercher", metavar="TEXTE", help="avec --symboles-tradables : seulement les symboles dont le nom contient TEXTE (ex. XAU)")
     ap.add_argument("--notifier", metavar="MESSAGE", help="envoie ce message en notification (utilisé par rapport.bat)")
     a = ap.parse_args()
     if a.test_notification or a.notifier:
@@ -862,7 +865,7 @@ def main():
         if a.diagnostic:
             return diagnostic(m, cfg)
         if a.symboles_tradables:
-            return symboles_tradables(m, cfg)
+            return symboles_tradables(m, cfg, a.chercher)
         if a.analyse:
             print("Compte %s — ANALYSE SEULE (rien n'est envoyé)" % ("RÉEL" if m.reel else "DÉMO"))
             for s in symboles:

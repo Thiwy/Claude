@@ -3,17 +3,17 @@
     "allow": [
       "Bash(py -I executeur_mt5.py --etat)",
       "Bash(py -I executeur_mt5.py --rapport)",
-      "Bash(py -I executeur_mt5.py --symbole EURUSD)",
-      "Bash(py -I executeur_mt5.py --symbole EURJPY)",
+      "Bash(py -I executeur_mt5.py --symbole EURUSD.pro)",
+      "Bash(py -I executeur_mt5.py --symbole EURJPY.pro)",
       "Write(./rapports/**)",
       "WebSearch",
-      "Bash(py -I executeur_mt5.py --symbole EURUSD --analyse)",
-      "Bash(py -I executeur_mt5.py --symbole EURJPY --analyse)",
+      "Bash(py -I executeur_mt5.py --symbole EURUSD.pro --analyse)",
+      "Bash(py -I executeur_mt5.py --symbole EURJPY.pro --analyse)",
       "Bash(py -I executeur_mt5.py --analyse)"
     ],
     "ask": [
-      "Bash(py -I executeur_mt5.py --symbole EURUSD --envoyer)",
-      "Bash(py -I executeur_mt5.py --symbole EURJPY --envoyer)",
+      "Bash(py -I executeur_mt5.py --symbole EURUSD.pro --envoyer)",
+      "Bash(py -I executeur_mt5.py --symbole EURJPY.pro --envoyer)",
       "Bash(py -I executeur_mt5.py --fermer-tout)"
     ],
     "deny": [
