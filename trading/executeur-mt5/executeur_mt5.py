@@ -876,6 +876,10 @@ def main():
         print("Compte %s — mode %s" % ("RÉEL" if m.reel else "DÉMO", cfg["mode"].upper()))
         if not a.boucle:
             return cycle(m, cfg, symboles, a.envoyer)
+        deja = boucle_active()
+        if deja:
+            print("Une boucle tourne déjà (dernier passage %s) : je ne lance pas une deuxième." % deja.strftime("%H:%M"))
+            return
         os.makedirs(os.path.join(ICI, "rapports"), exist_ok=True)
         log = open(os.path.join(ICI, "rapports", "boucle.log"), "a", encoding="utf-8")
         sys.stdout, sys.stderr = Double(sys.stdout, log), Double(sys.stderr, log)
