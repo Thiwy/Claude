@@ -124,6 +124,44 @@ def resultat_r(sig, dernier, objectif):
     return {"TP1": jambe1, "TP2": jambe2, "TP1+TP2": (jambe1 + jambe2) / 2}[objectif]
 
 
+def rejouer(jours_bougies, pas, cs, pip, spread, valeur_pip_min, solde, peut_couper=True):
+    """Rejoue la règle sur des journées passées, comme l'exécuteur la jouerait avec le plus petit ordre.
+    jours_bougies : [(jour à minuit, [(heure de Paris, haut, bas, clôture), ...]), ...]
+    Renvoie [(jour, signal, résultat en R après spread, résultat en €)]."""
+    trades = []
+    risque = risque_autorise(solde, cs, 0, 0)
+    for jour, b in jours_bougies:
+        r = calculer_signal(b, pas, jour, jour.replace(hour=23, minute=59), cs, pip)
+        if not r.get("signaux"):
+            continue
+        fin = jour.replace(hour=hm(cs["fin_signaux"])[0], minute=hm(cs["fin_signaux"])[1])
+        clos = [x for x in b if x[0] + timedelta(minutes=pas) <= fin]
+        dernier = clos[-1][3] if clos else r["signaux"][-1]["entree"]
+        for sig in r["signaux"]:
+            if sig["r"] < cs["stop_min_pips"] * pip or spread > sig["r"] * cs["spread_max_pct_du_stop"] / 100:
+                continue  # l'exécuteur l'aurait refusé
+            perte_min = sig["r"] / pip * valeur_pip_min  # perte au stop avec le plus petit ordre
+            if perte_min > risque:
+                continue  # trop cher pour le budget : sauté
+            obj = cs["objectif"]
+            if obj == "TP1+TP2" and (2 * perte_min > risque or not peut_couper):
+                obj = "TP2"  # trop petit pour couper en deux : un seul ordre vers TP2
+            rr = resultat_r(sig, dernier, obj) - spread / sig["r"]
+            trades.append((jour, sig, rr, rr * perte_min))
+    return trades
+
+
+def stats_trades(trades):
+    n = len(trades)
+    gains = [t for t in trades if t[2] > 0]
+    serie = pire = 0
+    for t in trades:
+        serie = serie + 1 if t[2] <= 0 else 0
+        pire = max(pire, serie)
+    return {"n": n, "gagnants": len(gains), "pct": 100 * len(gains) / n if n else 0,
+            "total_r": sum(t[2] for t in trades), "total_eur": sum(t[3] for t in trades), "pire_serie": pire}
+
+
 def risque_autorise(solde, cfg, perte_realisee, risque_ouvert, perte_agent=0.0, risque_agent=0.0):
     """Euros qu'on peut risquer sur le prochain trade : le plus petit entre
     - le % du solde et le maximum par trade de l'agent,
@@ -817,6 +855,139 @@ def symboles_tradables(m, cfg, chercher=None):
           % (c.margin_free, c.currency))
 
 
+VARIANTES = [
+    ("Réglage actuel", {}),
+    ("1er signal du jour seulement", {"trades_max_par_marche": 1}),
+    ("Objectif TP1 (sortie à 1R)", {"objectif": "TP1"}),
+    ("Stop minimum 10 pips", {"stop_min_pips": 10}),
+    ("Sans plafond de stop", {"stop_max_pips": None}),
+    ("Range 9h00-9h30", {"range_fin": "09:30"}),
+    ("1er signal + objectif TP1", {"trades_max_par_marche": 1, "objectif": "TP1"}),
+]
+
+
+def backtest(m, cfg, jours):
+    """Rejoue la règle sur les dernières semaines de cours MT5 et compare plusieurs réglages."""
+    mt5 = m.mt5
+    c = mt5.account_info() or m.compte
+    print("BACKTEST sur environ %d jours de cours MetaTrader 5, avec le plus petit ordre, spread actuel déduit." % jours)
+    print("Ce n'est pas une promesse : le passé ne garantit rien, et le spread réel varie dans la journée.")
+    for sym in cfg["symboles"]:
+        cs0 = config_symbole(cfg, sym)
+        pas = cs0["unite_minutes"]
+        mt5.symbol_select(sym, True)
+        info, tick = mt5.symbol_info(sym), mt5.symbol_info_tick(sym)
+        if info is None or tick is None:
+            print("\n%s : symbole introuvable" % sym)
+            continue
+        pip = info.point * (10 if info.digits in (3, 5) else 1)
+        dec = m.decalage_serveur(sym)
+        dec = cfg["decalage_serveur_secours"] if dec is None else dec
+        spread = tick.ask - tick.bid
+        valeur_pip_min = info.trade_tick_value * pip / info.trade_tick_size * info.volume_min
+        marge_min = mt5.order_calc_margin(mt5.ORDER_TYPE_BUY, sym, info.volume_min, tick.ask) or 0
+        peut_couper = 2 * marge_min <= getattr(c, "margin_free", c.balance) * 0.9  # 2 ordres (TP1 et TP2) possibles ?
+        tf = {1: mt5.TIMEFRAME_M1, 5: mt5.TIMEFRAME_M5, 15: mt5.TIMEFRAME_M15}[pas]
+        rates = mt5.copy_rates_from_pos(sym, tf, 0, min(jours * 24 * 60 // pas + 500, 99000))
+        if rates is None or len(rates) == 0:
+            print("\n%s : pas d'historique disponible" % sym)
+            continue
+        par_jour = {}
+        for x in rates:
+            t = paris(datetime.fromtimestamp(int(x["time"]) - dec * 3600, UTC))
+            par_jour.setdefault(t.replace(hour=0, minute=0, second=0, microsecond=0), []).append(
+                (t, float(x["high"]), float(x["low"]), float(x["close"])))
+        aujourdhui = paris(datetime.now(UTC)).replace(hour=0, minute=0, second=0, microsecond=0)
+        jours_bougies = sorted((j, b) for j, b in par_jour.items() if j < aujourdhui and j.weekday() < 5)[-jours:]
+        print("\n== %s : %d séances, spread %.1f pips, 1 pip = %.3f %s avec %s lot"
+              % (sym, len(jours_bougies), spread / pip, valeur_pip_min, c.currency, info.volume_min))
+        if not peut_couper and cs0["objectif"] == "TP1+TP2":
+            print("  (marge trop juste pour 2 ordres : comme en vrai, un seul ordre vers TP2)")
+        print("  %-30s %7s %9s %9s %10s %11s" % ("réglage", "trades", "gagnants", "total R", "total €", "pire série"))
+        for nom, chg in VARIANTES:
+            cs = dict(cs0, **chg)
+            st = stats_trades(rejouer(jours_bougies, pas, cs, pip, spread, valeur_pip_min, c.balance, peut_couper))
+            print("  %-30s %7d %8.0f %% %+9.1f %+10.2f %8d pertes"
+                  % (nom, st["n"], st["pct"], st["total_r"], st["total_eur"], st["pire_serie"]))
+        detail = rejouer(jours_bougies, pas, cs0, pip, spread, valeur_pip_min, c.balance, peut_couper)
+        if detail:
+            print("  Détail du réglage actuel :")
+            for jour, sig, rr, eur in detail[-15:]:
+                print("    %s %s %s à %s | stop %.1f pips | %s | %+.2fR %+.2f %s"
+                      % (jour.strftime("%d/%m"), "ACHAT" if sig["sens"] > 0 else "VENTE", fmt(sig["entree"], info.digits),
+                         sig["heure"].strftime("%H:%M"), sig["r"] / pip, {"stop": "TP1 puis stop" if sig["tp1_touche"] else "stop", "tp1": "TP1", "tp2": "TP2"}.get(
+                         sig["resultat"], "TP1 puis 17h30" if sig["tp1_touche"] else "17h30"),
+                         rr, eur, c.currency))
+
+
+def bilan(m, cfg, jours):
+    """Les vrais trades de l'exécuteur sur les derniers jours, et ce qui ne va pas."""
+    mt5 = m.mt5
+    dec = next((d for d in (m.decalage_serveur(s) for s in cfg["symboles"]) if d is not None), cfg["decalage_serveur_secours"])
+    maintenant = datetime.now(UTC)
+    deals = mt5.history_deals_get(maintenant - timedelta(days=jours), maintenant + timedelta(days=1)) or []
+    ids = {d.position_id for d in deals if d.magic == MAGIC and d.entry == mt5.DEAL_ENTRY_IN}
+    par = {}
+    for d in deals:
+        if d.position_id in ids:
+            par.setdefault(d.position_id, []).append(d)
+    heure = lambda d: paris(datetime.fromtimestamp(d.time - dec * 3600, UTC))
+    lignes = []
+    for pid, ds in par.items():
+        ent = next((d for d in ds if d.entry == mt5.DEAL_ENTRY_IN), None)
+        sorties = [d for d in ds if d.entry != mt5.DEAL_ENTRY_IN]
+        if not ent or not sorties:
+            continue
+        info = mt5.symbol_info(ent.symbol)
+        pip = info.point * (10 if info.digits in (3, 5) else 1) if info else 0.0001
+        ordres = mt5.history_orders_get(position=pid) or []
+        sl = next((o.sl for o in ordres if getattr(o, "sl", 0)), 0)
+        tp = next((o.tp for o in ordres if getattr(o, "tp", 0)), 0)
+        lignes.append({"entree": heure(ent), "sortie": heure(sorties[-1]), "sym": ent.symbol, "sens": "ACHAT" if ent.type == 0 else "VENTE",
+                       "prix": ent.price, "prix_sortie": sorties[-1].price, "raison": RAISONS_SORTIE.get(sorties[-1].reason, "fermeture"),
+                       "stop_pips": abs(ent.price - sl) / pip if sl else None, "tp_pips": abs(tp - ent.price) / pip if tp else None,
+                       "res": sum(d.profit + d.commission + d.swap for d in ds)})
+    lignes.sort(key=lambda x: x["entree"])
+    print("BILAN DES VRAIS TRADES — %d derniers jours" % jours)
+    if not lignes:
+        print("Aucun trade fermé par l'exécuteur sur cette période.")
+        return
+    rang = {}
+    for l in lignes:
+        cle = (l["sym"], l["entree"].date())
+        rang[cle] = rang.get(cle, 0) + 1
+        l["rang"] = rang[cle]
+        duree = (l["sortie"] - l["entree"]).total_seconds() / 60
+        l["duree"] = duree
+        print("  %s %-11s %s à %s | stop %s | TP %s | sortie %s à %s (%s, %d min) | %+.2f €%s"
+              % (l["entree"].strftime("%d/%m %H:%M"), l["sym"], l["sens"], l["prix"],
+                 "%.1f pips" % l["stop_pips"] if l["stop_pips"] is not None else "?",
+                 "%.1f pips" % l["tp_pips"] if l["tp_pips"] is not None else "?",
+                 l["prix_sortie"], l["sortie"].strftime("%H:%M"), l["raison"], duree, l["res"],
+                 "  (trade n°%d du jour)" % l["rang"] if l["rang"] > 1 else ""))
+    n = len(lignes)
+    g = [l for l in lignes if l["res"] > 0]
+    p = [l for l in lignes if l["res"] <= 0]
+    moy = lambda xs, k: sum(x[k] for x in xs) / len(xs) if xs else 0
+    print("\nRÉSUMÉ : %d trades | %d gagnants, %d perdants | total %+.2f €" % (n, len(g), len(p), sum(l["res"] for l in lignes)))
+    print("  Gain moyen %+.2f € | perte moyenne %+.2f €" % (moy(g, "res"), moy(p, "res")))
+    for r in sorted({l["raison"] for l in lignes}):
+        print("  Sorties « %s » : %d" % (r, sum(1 for l in lignes if l["raison"] == r)))
+    stops = [l["stop_pips"] for l in lignes if l["stop_pips"] is not None]
+    if stops:
+        print("  Stop moyen : %.1f pips (de %.1f à %.1f)" % (sum(stops) / len(stops), min(stops), max(stops)))
+    rapides = [l for l in p if l["raison"] == "stop loss" and l["duree"] <= 15]
+    print("  Stops touchés en 15 min ou moins : %d sur %d pertes" % (len(rapides), len(p)))
+    for nom, groupe in (("1er trade du jour", [l for l in lignes if l["rang"] == 1]),
+                        ("trades suivants (après retour dans le range)", [l for l in lignes if l["rang"] > 1])):
+        if groupe:
+            print("  %s : %d trades, %d gagnants, total %+.2f €"
+                  % (nom, len(groupe), sum(1 for l in groupe if l["res"] > 0), sum(l["res"] for l in groupe)))
+    for sym in sorted({l["sym"] for l in lignes}):
+        gr = [l for l in lignes if l["sym"] == sym]
+        print("  %s : %d trades, total %+.2f €" % (sym, len(gr), sum(l["res"] for l in gr)))
+
+
 def boucle_active():
     """Heure du dernier passage de la boucle automatique, si elle a tourné il y a moins de 3 minutes."""
     try:
@@ -845,6 +1016,8 @@ def main():
     ap.add_argument("--test-notification", action="store_true", help="envoie une notification d'essai sur le téléphone")
     ap.add_argument("--diagnostic", action="store_true", help="ce que MetaTrader 5 et OANDA autorisent vraiment")
     ap.add_argument("--symboles-tradables", action="store_true", help="liste les symboles où le compte peut ouvrir une position")
+    ap.add_argument("--bilan", type=int, nargs="?", const=30, metavar="JOURS", help="les vrais trades des derniers jours (30 par défaut)")
+    ap.add_argument("--backtest", type=int, nargs="?", const=30, metavar="JOURS", help="rejoue la règle sur les derniers jours et compare des réglages")
     ap.add_argument("--chercher", metavar="TEXTE", help="avec --symboles-tradables : seulement les symboles dont le nom contient TEXTE (ex. XAU)")
     ap.add_argument("--notifier", metavar="MESSAGE", help="envoie ce message en notification (utilisé par rapport.bat)")
     a = ap.parse_args()
@@ -866,6 +1039,10 @@ def main():
             return diagnostic(m, cfg)
         if a.symboles_tradables:
             return symboles_tradables(m, cfg, a.chercher)
+        if a.bilan is not None:
+            return bilan(m, cfg, a.bilan)
+        if a.backtest is not None:
+            return backtest(m, cfg, a.backtest)
         if a.analyse:
             print("Compte %s — ANALYSE SEULE (rien n'est envoyé)" % ("RÉEL" if m.reel else "DÉMO"))
             for s in symboles:

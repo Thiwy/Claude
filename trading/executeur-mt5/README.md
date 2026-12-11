@@ -191,6 +191,21 @@ Les agents ne peuvent **pas** modifier ce fichier (bloqué dans `.claude/setting
 | `glissement_max_points` | 10 | Écart de prix toléré à l'exécution (10 points = 1 pip sur EURUSD). |
 | `decalage_serveur_secours` | 2 | Décalage horaire du serveur MT5, utilisé seulement par `--etat` si le marché est fermé. |
 
+## Comprendre pourquoi les trades perdent
+
+```bash
+py -I executeur_mt5.py --bilan 30
+```
+Liste les **vrais trades** des 30 derniers jours (stop en pips, sortie, durée, résultat) et résume :
+gains / pertes moyens, stops touchés en moins de 15 min, 1er trade du jour comparé aux trades suivants, résultat par marché.
+
+```bash
+py -I executeur_mt5.py --backtest 30
+```
+Rejoue la règle sur les 30 dernières séances de cours MetaTrader 5, avec le plus petit ordre et le spread actuel,
+et **compare plusieurs réglages** (réglage actuel, 1er signal seulement, sortie à TP1, stop minimum 10 pips,
+sans plafond de stop, range 9h00-9h30…). Le passé ne garantit rien : c'est un outil pour choisir, pas une promesse.
+
 ## Noms des symboles
 
 Sur le compte CFD OANDA TMS, les paires tradables ont le suffixe **`.pro`** (`EURUSD.pro`, `EURJPY.pro`).

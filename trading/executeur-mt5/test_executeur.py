@@ -75,6 +75,29 @@ assert len(r["signaux"]) == 1 and r["signal"]["resultat"] is None
 r = ex.calculer_signal(bougies, 5, jour, p(9, 40), dict(trois, objectif="TP1"))
 assert r["signaux"][0]["resultat"] == "tp1"
 
+# 7c. backtest : rejouer une journée gagnante et une perdante, spread déduit
+cb = dict(cfg, trades_max_par_marche=1, objectif="TP2", stop_max_pips=None, stop_min_pips=5, spread_max_pct_du_stop=25,
+          risque_par_trade_pct=100, risque_max_par_trade_euros=10)
+jour2 = jour + timedelta(days=1)
+q = lambda h, m: jour2.replace(hour=h, minute=m)
+perdante = [(q(9, 0), 1.1010, 1.0995, 1.1000), (q(9, 5), 1.1005, 1.0990, 1.1002), (q(9, 10), 1.1008, 1.0996, 1.1004),
+            (q(9, 15), 1.1022, 1.1005, 1.1020), (q(9, 20), 1.1021, 1.0995, 1.0999)]
+gagnante = bougies[:5] + [(p(9, 25), 1.1065, 1.1015, 1.1060)]
+tr = ex.rejouer([(jour, gagnante), (jour2, perdante)], 5, cb, 0.0001, 0.0001, 0.1, 1000)
+assert len(tr) == 2
+assert abs(tr[0][2] - (2 - 0.05)) < 1e-9 and abs(tr[0][3] - (2 - 0.05) * 20 * 0.1) < 1e-9   # +2R - spread (1 pip / 20 pips)
+assert abs(tr[1][2] - (-1 - 0.05)) < 1e-9
+st = ex.stats_trades(tr)
+assert st["n"] == 2 and st["gagnants"] == 1 and st["pire_serie"] == 1
+# budget trop petit pour le stop : trade sauté
+assert ex.rejouer([(jour, gagnante)], 5, dict(cb, risque_max_par_trade_euros=1), 0.0001, 0.0001, 0.1, 1000) == []
+# marge trop juste pour 2 ordres : un seul ordre vers TP2, même avec l'objectif TP1+TP2
+tp1tp2 = dict(cb, objectif="TP1+TP2")
+assert abs(ex.rejouer([(jour, gagnante)], 5, tp1tp2, 0.0001, 0.0001, 0.1, 1000)[0][2] - (1.5 - 0.05)) < 1e-9
+assert abs(ex.rejouer([(jour, gagnante)], 5, tp1tp2, 0.0001, 0.0001, 0.1, 1000, peut_couper=False)[0][2] - (2 - 0.05)) < 1e-9
+# spread trop large : sauté
+assert ex.rejouer([(jour, gagnante)], 5, cb, 0.0001, 0.0006, 0.1, 1000) == []
+
 # 8. taille de position : EURUSD, 1 lot = 10 USD par pip (tick 0.00001 = 1 USD), stop 20 pips, risque 50 -> 0.25 lot
 assert ex.taille_position(50, 0.0020, 0.00001, 1.0, 0.01, 0.01, 100) == 0.25
 assert ex.taille_position(1, 0.0020, 0.00001, 1.0, 0.01, 0.01, 100) == 0.0      # trop petit
