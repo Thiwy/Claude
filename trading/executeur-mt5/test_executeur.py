@@ -53,8 +53,8 @@ assert abs(s_large["r"] - 0.0022) < 1e-9                      # plafond plus lar
 assert abs(ex.calculer_signal(grand, 5, jour, p(9, 25), dict(cfg, stop_max_pips=15))["signal"]["r"] - 0.0022) < 1e-9  # sans pip : ignoré
 
 # 7b. plusieurs trades dans la journée : retour dans le range obligatoire avant une nouvelle cassure
-un = dict(cfg, trades_max_par_marche=1)
-trois = dict(cfg, trades_max_par_marche=3)
+un = dict(cfg, trades_max_par_marche=1, reprise_immediate=False)
+trois = dict(cfg, trades_max_par_marche=3, reprise_immediate=False)
 journee = bougies[:5] + [(p(9, 25), 1.1031, 1.0995, 1.1000),   # ACHAT à 09:25 puis stop (1.1000) touché
                          (p(9, 30), 1.1015, 1.1002, 1.1012),   # clôture au-dessus du range : PAS de nouveau signal (pas revenu dedans)
                          (p(9, 35), 1.1012, 1.0998, 1.1005),   # clôture dans le range : réarmé
@@ -74,6 +74,21 @@ assert len(r["signaux"]) == 1 and r["signal"]["resultat"] is None
 # objectif TP1 : le trade est fini dès TP1
 r = ex.calculer_signal(bougies, 5, jour, p(9, 40), dict(trois, objectif="TP1"))
 assert r["signaux"][0]["resultat"] == "tp1"
+
+# 7b2. reprise immédiate : après TP2, nouveau trade dès la bougie suivante si le prix est encore hors du range
+apres_tp = bougies[:5] + [(p(9, 25), 1.1062, 1.1018, 1.1058),   # TP2 (1.1060) touché
+                          (p(9, 30), 1.1075, 1.1055, 1.1070)]   # toujours au-dessus du range : nouvel ACHAT à 09:35
+sans = ex.calculer_signal(apres_tp, 5, jour, p(9, 40), dict(cfg, trades_max_par_marche=3, reprise_immediate=False), 0.0001)
+avec = ex.calculer_signal(apres_tp, 5, jour, p(9, 40), dict(cfg, trades_max_par_marche=3, reprise_immediate=True, stop_max_pips=18), 0.0001)
+assert len(sans["signaux"]) == 1
+assert len(avec["signaux"]) == 2 and avec["signal"]["heure"] == p(9, 35) and avec["signal"]["entree"] == 1.1070
+assert abs(avec["signal"]["r"] - 0.0018) < 1e-9          # loin du range : stop plafonné à 18 pips
+# la bougie qui touche le stop ne relance pas elle-même un trade : c'est la suivante
+apres_stop = bougies[:5] + [(p(9, 25), 1.1022, 1.0985, 1.0988), (p(9, 30), 1.0990, 1.0975, 1.0980)]
+r = ex.calculer_signal(apres_stop, 5, jour, p(9, 40), dict(cfg, trades_max_par_marche=3, reprise_immediate=True), 0.0001)
+assert [x["sens"] for x in r["signaux"]] == [1, -1] and r["signal"]["heure"] == p(9, 35)
+# trades_max_par_marche reste respecté
+assert len(ex.calculer_signal(apres_tp, 5, jour, p(9, 40), dict(cfg, trades_max_par_marche=1, reprise_immediate=True), 0.0001)["signaux"]) == 1
 
 # 7c. backtest : rejouer une journée gagnante et une perdante, spread déduit
 cb = dict(cfg, trades_max_par_marche=1, objectif="TP2", stop_max_pips=None, stop_min_pips=5, spread_max_pct_du_stop=25,

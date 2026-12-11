@@ -19,6 +19,7 @@
   "risque_par_trade_pct": 4,
   "trades_max_jour": 6,
   "trades_max_par_marche": 3,
+  "reprise_immediate": true,
 
   "stop_min_pips": 5,
   "spread_max_pct_du_stop": 25,

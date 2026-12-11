@@ -75,6 +75,7 @@ def calculer_signal(bougies, pas, jour, maintenant, cfg, pip=None):
     out = {"statut": "aucune cassure", "haut": haut, "bas": bas, "signal": None, "signaux": []}
     final = "tp1" if cfg.get("objectif") == "TP1" else "tp2"
     max_signaux = cfg.get("trades_max_par_marche", 1)
+    reprise = cfg.get("reprise_immediate", False)  # True : nouveau trade dès la bougie suivante, sans retour dans le range
     arme = True  # prêt pour une cassure ; après un trade, il faut d'abord un retour dans le range
     for t, h, l, c in sorted(bougies):
         if t < t1 or t + timedelta(minutes=pas) > coupe:
@@ -84,13 +85,15 @@ def calculer_signal(bougies, pas, jour, maintenant, cfg, pip=None):
             # suivi du trade en cours ; stop et objectif dans la même bougie : on compte le stop (cas prudent)
             if (l <= s["stop"]) if s["sens"] > 0 else (h >= s["stop"]):
                 s["resultat"] = "stop"
-                continue
-            if (h >= s["tp1"]) if s["sens"] > 0 else (l <= s["tp1"]):
-                s["tp1_touche"] = True
-            if (h >= s["tp2"]) if s["sens"] > 0 else (l <= s["tp2"]):
-                s["resultat"] = "tp2"
-            elif final == "tp1" and s["tp1_touche"]:
-                s["resultat"] = "tp1"
+            else:
+                if (h >= s["tp1"]) if s["sens"] > 0 else (l <= s["tp1"]):
+                    s["tp1_touche"] = True
+                if (h >= s["tp2"]) if s["sens"] > 0 else (l <= s["tp2"]):
+                    s["resultat"] = "tp2"
+                elif final == "tp1" and s["tp1_touche"]:
+                    s["resultat"] = "tp1"
+            if s["resultat"] and reprise:
+                arme = True  # trade fini : prêt pour un nouveau dès la bougie suivante
             continue
         if not arme:
             if bas <= c <= haut:
@@ -862,6 +865,8 @@ VARIANTES = [
     ("Stop minimum 10 pips", {"stop_min_pips": 10}),
     ("Sans plafond de stop", {"stop_max_pips": None}),
     ("Range 9h00-9h30", {"range_fin": "09:30"}),
+    ("Reprise immédiate", {"reprise_immediate": True}),
+    ("Sans reprise immédiate", {"reprise_immediate": False}),
     ("1er signal + objectif TP1", {"trades_max_par_marche": 1, "objectif": "TP1"}),
 ]
 
