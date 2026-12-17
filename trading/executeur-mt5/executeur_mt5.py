@@ -127,22 +127,54 @@ def resultat_r(sig, dernier, objectif):
     return {"TP1": jambe1, "TP2": jambe2, "TP1+TP2": (jambe1 + jambe2) / 2}[objectif]
 
 
+def score_signal(sig, haut, bas, ouverture, largeurs, spread):
+    """Score de 0 à 5 d'une cassure. largeurs : largeur du range des jours précédents.
+    Renvoie (score, [(critère, rempli ?), ...])."""
+    largeur = haut - bas
+    derniers = largeurs[-10:]
+    moy = sum(derniers) / len(derniers) if derniers else None
+    depasse = (sig["entree"] - haut) if sig["sens"] > 0 else (bas - sig["entree"])
+    criteres = [
+        ("range normal", moy is not None and 0.5 * moy <= largeur <= 2 * moy),
+        ("spread bas", spread <= 0.15 * sig["r"]),
+        ("sens de la journée", (sig["entree"] - ouverture) * sig["sens"] > 0),
+        ("cassure franche", depasse >= 0.2 * largeur),
+        ("avant midi", sig["heure"].hour < 12),
+    ]
+    return sum(1 for _, ok in criteres if ok), criteres
+
+
+def largeurs_par_jour(jours_bougies, pas, cfg):
+    """{jour: largeur du range ce jour-là} pour les journées dont le range est complet."""
+    out = {}
+    for jour, b in jours_bougies:
+        r = calculer_signal(b, pas, jour, jour.replace(hour=23, minute=59), dict(cfg, trades_max_par_marche=0))
+        if "haut" in r:
+            out[jour] = r["haut"] - r["bas"]
+    return out
+
+
 def rejouer(jours_bougies, pas, cs, pip, spread, valeur_pip_min, solde, peut_couper=True):
     """Rejoue la règle sur des journées passées, comme l'exécuteur la jouerait avec le plus petit ordre.
     jours_bougies : [(jour à minuit, [(heure de Paris, haut, bas, clôture), ...]), ...]
     Renvoie [(jour, signal, résultat en R après spread, résultat en €)]."""
     trades = []
     risque = risque_autorise(solde, cs, 0, 0)
+    score_min = cs.get("score_min")
+    largeurs = largeurs_par_jour(jours_bougies, pas, cs) if score_min is not None else {}
     for jour, b in jours_bougies:
         r = calculer_signal(b, pas, jour, jour.replace(hour=23, minute=59), cs, pip)
         if not r.get("signaux"):
             continue
+        precedentes = [l for j, l in sorted(largeurs.items()) if j < jour]
         fin = jour.replace(hour=hm(cs["fin_signaux"])[0], minute=hm(cs["fin_signaux"])[1])
         clos = [x for x in b if x[0] + timedelta(minutes=pas) <= fin]
         dernier = clos[-1][3] if clos else r["signaux"][-1]["entree"]
         for sig in r["signaux"]:
             if sig["r"] < cs["stop_min_pips"] * pip or spread > sig["r"] * cs["spread_max_pct_du_stop"] / 100:
                 continue  # l'exécuteur l'aurait refusé
+            if score_min is not None and score_signal(sig, r["haut"], r["bas"], b[0][3], precedentes, spread)[0] < score_min:
+                continue  # score trop faible : cassure ignorée
             perte_min = sig["r"] / pip * valeur_pip_min  # perte au stop avec le plus petit ordre
             if perte_min > risque:
                 continue  # trop cher pour le budget : sauté
@@ -330,6 +362,19 @@ class MT5:
         return [(heure(d), d) for d in brut
                 if (d.magic == MAGIC or (d.position_id and d.position_id in ids)) and heure(d).date() == aujourdhui]
 
+    def largeurs_precedentes(self, symbole, pas, decalage, cfg, jour, n=10):
+        """Largeur du range des n derniers jours avant `jour`, pour le score."""
+        tf = {1: self.mt5.TIMEFRAME_M1, 5: self.mt5.TIMEFRAME_M5, 15: self.mt5.TIMEFRAME_M15}[pas]
+        rates = self.mt5.copy_rates_from_pos(symbole, tf, 0, (n + 5) * 24 * 60 // pas)
+        par_jour = {}
+        for x in rates if rates is not None else []:
+            t = paris(datetime.fromtimestamp(int(x["time"]) - decalage * 3600, UTC))
+            j = t.replace(hour=0, minute=0, second=0, microsecond=0)
+            if j < jour:
+                par_jour.setdefault(j, []).append((t, float(x["high"]), float(x["low"]), float(x["close"])))
+        larg = largeurs_par_jour(sorted(par_jour.items()), pas, cfg)
+        return [l for _, l in sorted(larg.items())][-n:]
+
     def jours(self, symbole, n):
         """n dernières bougies journalières (la dernière = aujourd'hui)."""
         return self.mt5.copy_rates_from_pos(symbole, self.mt5.TIMEFRAME_D1, 0, n)
@@ -485,6 +530,12 @@ def traiter(m, symbole, cfg, envoyer, analyse=False):
         any(t >= sig["heure"] - timedelta(minutes=pas) for t in entrees_sym)
     raisons = controles(sig, prix, tick.ask - tick.bid, pip, maintenant, cfg, deja, jr["trades"],
                         jr["perte_realisee"], m.reel, jr["perte_par_symbole"].get(symbole, 0.0))
+    if cfg.get("score_min") is not None:
+        larg = m.largeurs_precedentes(symbole, pas, dec, cfg, jour)
+        sc, crit = score_signal(sig, res["haut"], res["bas"], bougies[0][3], larg, tick.ask - tick.bid)
+        print("  Score %d/5 : %s" % (sc, ", ".join(("✓ " if ok else "✗ ") + nom for nom, ok in crit)))
+        if sc < cfg["score_min"]:
+            raisons.append("score %d/5 < %d (manque : %s)" % (sc, cfg["score_min"], ", ".join(nom for nom, ok in crit if not ok)))
     if len(entrees_sym) >= cfg["trades_max_par_marche"]:
         raisons.append("trades_max_par_marche atteint (%d)" % cfg["trades_max_par_marche"])
     if m.trading_autorise():
@@ -866,6 +917,8 @@ VARIANTES = [
     ("Sans plafond de stop", {"stop_max_pips": None}),
     ("Range 9h00-9h30", {"range_fin": "09:30"}),
     ("Reprise immédiate", {"reprise_immediate": True}),
+    ("Score ≥ 3 sur 5", {"score_min": 3}),
+    ("Score ≥ 4 sur 5", {"score_min": 4}),
     ("Sans reprise immédiate", {"reprise_immediate": False}),
     ("1er signal + objectif TP1", {"trades_max_par_marche": 1, "objectif": "TP1"}),
 ]
@@ -903,7 +956,8 @@ def backtest(m, cfg, jours):
             par_jour.setdefault(t.replace(hour=0, minute=0, second=0, microsecond=0), []).append(
                 (t, float(x["high"]), float(x["low"]), float(x["close"])))
         aujourdhui = paris(datetime.now(UTC)).replace(hour=0, minute=0, second=0, microsecond=0)
-        jours_bougies = sorted((j, b) for j, b in par_jour.items() if j < aujourdhui and j.weekday() < 5)[-jours:]
+        tous_jours = sorted((j, b) for j, b in par_jour.items() if j < aujourdhui and j.weekday() < 5)
+        jours_bougies = tous_jours[-jours:]
         print("\n== %s : %d séances, spread %.1f pips, 1 pip = %.3f %s avec %s lot"
               % (sym, len(jours_bougies), spread / pip, valeur_pip_min, c.currency, info.volume_min))
         if not peut_couper and cs0["objectif"] == "TP1+TP2":

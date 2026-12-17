@@ -20,6 +20,7 @@
   "trades_max_jour": 6,
   "trades_max_par_marche": 3,
   "reprise_immediate": true,
+  "score_min": null,
 
   "stop_min_pips": 5,
   "spread_max_pct_du_stop": 25,

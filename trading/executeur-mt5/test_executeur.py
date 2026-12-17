@@ -113,6 +113,20 @@ assert abs(ex.rejouer([(jour, gagnante)], 5, tp1tp2, 0.0001, 0.0001, 0.1, 1000, 
 # spread trop large : sauté
 assert ex.rejouer([(jour, gagnante)], 5, cb, 0.0001, 0.0006, 0.1, 1000) == []
 
+# 7d. score d'une cassure (0 à 5)
+sg = {"sens": 1, "entree": 1.1020, "r": 0.0010, "heure": p(9, 25)}
+sc, crit = ex.score_signal(sg, 1.1010, 1.0990, 1.1000, [0.0020] * 10, 0.0001)
+assert sc == 5, crit                                    # range normal, spread 10 % du stop, au-dessus de l'ouverture, +10 pips = 50 %, 9h25
+sc, crit = ex.score_signal(dict(sg, heure=p(14, 0)), 1.1010, 1.0990, 1.1030, [0.0080] * 10, 0.0003)
+assert sc == 1 and dict(crit)["cassure franche"] and not dict(crit)["range normal"] and not dict(crit)["sens de la journée"]
+assert not dict(ex.score_signal(sg, 1.1010, 1.0990, 1.1000, [], 0.0001)[1])["range normal"]   # pas d'historique : pas de point
+# backtest avec score : la cassure faible est ignorée
+faible = bougies[:5] + [(p(9, 25), 1.1065, 1.1015, 1.1060)]   # entrée 1.1020 = 10 pips au-dessus d'un range de 20 : franche
+hist = [(jour - timedelta(days=k), [(x[0] - timedelta(days=k),) + tuple(x[1:]) for x in bougies[:3]]) for k in range(10, 0, -1)]
+avec_score = dict(cb, score_min=5)
+assert len(ex.rejouer(hist + [(jour, faible)], 5, avec_score, 0.0001, 0.0001, 0.1, 1000)) == 1
+assert len(ex.rejouer(hist + [(jour, faible)], 5, dict(cb, score_min=5), 0.0001, 0.0004, 0.1, 1000)) == 0   # spread 20 % du stop
+
 # 8. taille de position : EURUSD, 1 lot = 10 USD par pip (tick 0.00001 = 1 USD), stop 20 pips, risque 50 -> 0.25 lot
 assert ex.taille_position(50, 0.0020, 0.00001, 1.0, 0.01, 0.01, 100) == 0.25
 assert ex.taille_position(1, 0.0020, 0.00001, 1.0, 0.01, 0.01, 100) == 0.0      # trop petit
