@@ -911,6 +911,8 @@ def symboles_tradables(m, cfg, chercher=None):
 
 VARIANTES = [
     ("Réglage actuel", {}),
+    ("Ancien réglage (9h15, 3 trades, TP2)", {"range_fin": "09:15", "trades_max_par_marche": 3, "objectif": "TP1+TP2",
+                                             "score_min": None, "reprise_immediate": True}),
     ("1er signal du jour seulement", {"trades_max_par_marche": 1}),
     ("Objectif TP1 (sortie à 1R)", {"objectif": "TP1"}),
     ("Stop minimum 10 pips", {"stop_min_pips": 10}),
