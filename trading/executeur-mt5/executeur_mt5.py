@@ -785,7 +785,10 @@ def cycle(m, cfg, symboles, envoyer):
     if cfg["mode"] != "blanc":
         suivre_fermetures(m, cfg)
     for s in symboles:
-        traiter(m, s, cfg, envoyer)
+        try:
+            traiter(m, s, cfg, envoyer)
+        except Exception as e:  # une erreur sur un marché ne doit pas bloquer les autres agents
+            print("%s : ERREUR %r — cet agent passe son tour, les autres continuent" % (s, e))
 
 
 def boucle(m, cfg, symboles):
