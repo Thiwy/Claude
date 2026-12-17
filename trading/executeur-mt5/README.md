@@ -206,7 +206,8 @@ py -I executeur_mt5.py --backtest 30
 ```
 Rejoue la règle sur les 30 dernières séances de cours MetaTrader 5, avec le plus petit ordre et le spread actuel,
 et **compare plusieurs réglages** (réglage actuel, 1er signal seulement, sortie à TP1, stop minimum 10 pips,
-sans plafond de stop, range 9h00-9h30…). Le passé ne garantit rien : c'est un outil pour choisir, pas une promesse.
+sans plafond de stop, range 9h00-9h30, score, combinaisons…), avec le résultat de chaque moitié de la période :
+un réglage n'est crédible que s'il gagne sur les deux. Essayer aussi `--backtest 90`. Le passé ne garantit rien : c'est un outil pour choisir, pas une promesse.
 
 ## Noms des symboles
 

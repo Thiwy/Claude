@@ -919,6 +919,10 @@ VARIANTES = [
     ("Reprise immédiate", {"reprise_immediate": True}),
     ("Score ≥ 3 sur 5", {"score_min": 3}),
     ("Score ≥ 4 sur 5", {"score_min": 4}),
+    ("Range 9h30 + score ≥ 4", {"range_fin": "09:30", "score_min": 4}),
+    ("Range 9h30 + 1er signal", {"range_fin": "09:30", "trades_max_par_marche": 1}),
+    ("Range 9h30 + stop min 10", {"range_fin": "09:30", "stop_min_pips": 10}),
+    ("Range 9h30 + 1er signal + TP1", {"range_fin": "09:30", "trades_max_par_marche": 1, "objectif": "TP1"}),
     ("Sans reprise immédiate", {"reprise_immediate": False}),
     ("1er signal + objectif TP1", {"trades_max_par_marche": 1, "objectif": "TP1"}),
 ]
@@ -930,6 +934,7 @@ def backtest(m, cfg, jours):
     c = mt5.account_info() or m.compte
     print("BACKTEST sur environ %d jours de cours MetaTrader 5, avec le plus petit ordre, spread actuel déduit." % jours)
     print("Ce n'est pas une promesse : le passé ne garantit rien, et le spread réel varie dans la journée.")
+    print("Un réglage n'est crédible que s'il gagne sur les DEUX moitiés de la période, avec assez de trades.")
     for sym in cfg["symboles"]:
         cs0 = config_symbole(cfg, sym)
         pas = cs0["unite_minutes"]
@@ -950,9 +955,13 @@ def backtest(m, cfg, jours):
         if rates is None or len(rates) == 0:
             print("\n%s : pas d'historique disponible" % sym)
             continue
+        # Écart serveur - Paris mesuré aujourd'hui, supposé constant toute l'année (le serveur change d'heure
+        # en même temps que Paris) : les séances d'avant le changement d'heure gardent la bonne heure.
+        maintenant = datetime.now(UTC)
+        ecart_paris = dec - round((paris(maintenant) - maintenant.replace(tzinfo=None)).total_seconds() / 3600)
         par_jour = {}
         for x in rates:
-            t = paris(datetime.fromtimestamp(int(x["time"]) - dec * 3600, UTC))
+            t = datetime.fromtimestamp(int(x["time"]), UTC).replace(tzinfo=None) - timedelta(hours=ecart_paris)
             par_jour.setdefault(t.replace(hour=0, minute=0, second=0, microsecond=0), []).append(
                 (t, float(x["high"]), float(x["low"]), float(x["close"])))
         aujourdhui = paris(datetime.now(UTC)).replace(hour=0, minute=0, second=0, microsecond=0)
@@ -962,12 +971,18 @@ def backtest(m, cfg, jours):
               % (sym, len(jours_bougies), spread / pip, valeur_pip_min, c.currency, info.volume_min))
         if not peut_couper and cs0["objectif"] == "TP1+TP2":
             print("  (marge trop juste pour 2 ordres : comme en vrai, un seul ordre vers TP2)")
-        print("  %-30s %7s %9s %9s %10s %11s" % ("réglage", "trades", "gagnants", "total R", "total €", "pire série"))
+        milieu = jours_bougies[len(jours_bougies) // 2][0] if jours_bougies else None
+        print("  %-32s %6s %9s %9s %10s %11s %16s" % ("réglage", "trades", "gagnants", "total R", "total €", "pire série",
+                                                       "R 1re | 2e moitié"))
         for nom, chg in VARIANTES:
             cs = dict(cs0, **chg)
-            st = stats_trades(rejouer(jours_bougies, pas, cs, pip, spread, valeur_pip_min, c.balance, peut_couper))
-            print("  %-30s %7d %8.0f %% %+9.1f %+10.2f %8d pertes"
-                  % (nom, st["n"], st["pct"], st["total_r"], st["total_eur"], st["pire_serie"]))
+            tr = rejouer(jours_bougies, pas, cs, pip, spread, valeur_pip_min, c.balance, peut_couper)
+            st = stats_trades(tr)
+            r1 = sum(t[2] for t in tr if t[0] < milieu)
+            r2 = sum(t[2] for t in tr if t[0] >= milieu)
+            print("  %-32s %6d %8.0f %% %+9.1f %+10.2f %8d pertes %+7.1f | %+5.1f%s"
+                  % (nom, st["n"], st["pct"], st["total_r"], st["total_eur"], st["pire_serie"], r1, r2,
+                     "  ← gagne sur les 2 moitiés" if r1 > 0 and r2 > 0 else ""))
         detail = rejouer(jours_bougies, pas, cs0, pip, spread, valeur_pip_min, c.balance, peut_couper)
         if detail:
             print("  Détail du réglage actuel :")
